@@ -1,0 +1,25 @@
+# fastlane/Appfile
+# This file contains the configuration for Fastlane
+# Documentation: https://docs.fastlane.tools/advanced/#appfile
+
+# Android configuration
+# Replace with your actual package name
+package_name("com.example.ionicapp")
+
+# For iOS (future use)
+# Replace with your actual app identifier and Apple Developer info
+# app_identifier("com.example.ionicapp")
+# apple_id("your-apple-id@example.com")
+# team_id("YOUR_TEAM_ID")
+
+# Uncomment and configure for App Store Connect
+# itc_team_id("YOUR_ITC_TEAM_ID")
+
+# JSON key file for Google Play Console API access
+# You'll need to download this from Google Play Console
+# json_key_file("path/to/google-play-api-key.json")
+
+# For environment-specific configurations
+# You can use environment variables like:
+# package_name(ENV["PACKAGE_NAME"])
+# json_key_file(ENV["GOOGLE_PLAY_JSON_KEY_PATH"])

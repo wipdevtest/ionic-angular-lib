@@ -1,0 +1,2 @@
+Esta história tem como objetivo criar uma aplicação de referência para mobile utilizando Ionic e Angular. A aplicação deve servir como base para outras equipes, demonstrando as melhores práticas de desenvolvimento e configuração de infraestrutura. O projeto inicial deve ser básico, permitindo que a aplicação funcione corretamente e seja facilmente executada localmente. Além disso, o processo de deploy deve ser automatizado, garantindo eficiência e padronização.
+

@@ -1,0 +1,46 @@
+<ion-header [translucent]="true">
+  <ion-toolbar color="primary">
+    <ion-title>
+      Ionic Reference App
+    </ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content [fullscreen]="true">
+  <ion-header collapse="condense">
+    <ion-toolbar>
+      <ion-title size="large">Ionic Reference App</ion-title>
+    </ion-toolbar>
+  </ion-header>
+
+  <div class="ion-padding">
+    <ion-card>
+      <ion-card-header>
+        <ion-card-title>Welcome to the Reference App</ion-card-title>
+        <ion-card-subtitle>Built with Ionic Angular & Docker</ion-card-subtitle>
+      </ion-card-header>
+      <ion-card-content>
+        <p>This application serves as a reference implementation for mobile development using Ionic Angular and containerized infrastructure.</p>
+      </ion-card-content>
+    </ion-card>
+
+    <ion-list>
+      <ion-list-header>
+        <ion-label>Features</ion-label>
+      </ion-list-header>
+      <ion-item *ngFor="let feature of features">
+        <ion-icon [name]="feature.icon" slot="start" [color]="feature.color"></ion-icon>
+        <ion-label>
+          <h2>{{feature.title}}</h2>
+          <p>{{feature.description}}</p>
+        </ion-label>
+      </ion-item>
+    </ion-list>
+
+    <ion-fab vertical="bottom" horizontal="end" slot="fixed">
+      <ion-fab-button (click)="presentActionSheet()">
+        <ion-icon name="add"></ion-icon>
+      </ion-fab-button>
+    </ion-fab>
+  </div>
+</ion-content>

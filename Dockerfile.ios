@@ -1,0 +1,35 @@
+# Dockerfile for iOS build (Web assets and Capacitor sync)
+# Minimal setup to avoid SSL certificate issues with Alpine package manager
+# This container only handles web asset building and Capacitor sync
+# Native iOS operations (pod install, Xcode) are performed on the macOS host
+
+ARG NODEJS_VERSION=20
+FROM node:${NODEJS_VERSION}-alpine
+
+LABEL MAINTAINER="fabricio <fabricio-developer@github.com>"
+
+# Define ARGs for versions to allow build-time customization
+ARG IONIC_VERSION=7.2.0
+ARG CAPACITOR_VERSION=6.0.0
+
+# Install only the essential global dependencies
+# Avoiding cordova-res and other packages that require native compilation
+RUN npm install -g @ionic/cli@${IONIC_VERSION} \
+    @capacitor/cli@${CAPACITOR_VERSION} && \
+    npm cache clean --force
+
+# Set up the application directory
+ENV APP_DIR=/usr/src/app
+WORKDIR ${APP_DIR}
+
+# Copy package.json and package-lock.json first to leverage Docker cache
+COPY package.json package-lock.json* ./
+
+# Install project dependencies using npm ci for reproducible builds
+RUN npm ci --loglevel error --no-audit --no-fund --prefer-offline
+
+# Copy the rest of the application code
+COPY . ${APP_DIR}
+
+# Default command (can be overridden in docker-compose.yml)
+CMD ["sh"]

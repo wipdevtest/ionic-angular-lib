@@ -1,0 +1,140 @@
+# Docker Compose Best Practices:
+# - Define service names clearly.
+# - Use named volumes for persistent data (Gradle cache, Android SDK cache).
+# - Externalize configuration where possible (e.g., NPM_REGISTRY via .env file or build args).
+# - Specify container_name for easier identification.
+# - Use `depends_on` for service startup order if necessary (e.g., adb-server depends on ionic-android).
+# - Comment services and configurations for clarity.
+
+services:
+  # Android development and build service
+  ionic-android:
+    container_name: ionic_android_dev
+    build:
+      context: . # Assumes Dockerfile.android is in the same directory as docker-compose.yml
+      dockerfile: Dockerfile.android
+      args:
+        # Pass build arguments to Dockerfile.android
+        # These can be overridden here or by environment variables
+        JAVA_VERSION: ${JAVA_VERSION:-17} # Use environment variable or default to 17
+        NODEJS_VERSION: ${NODEJS_VERSION:-20}
+        ANDROID_SDK_VERSION: ${ANDROID_SDK_VERSION:-11076708}
+        ANDROID_BUILD_TOOLS_VERSION: ${ANDROID_BUILD_TOOLS_VERSION:-34.0.0}
+        ANDROID_PLATFORMS_VERSION: ${ANDROID_PLATFORMS_VERSION:-34}
+        GRADLE_VERSION: ${GRADLE_VERSION:-8.2.1}
+        IONIC_VERSION: ${IONIC_VERSION:-7.2.0}
+        CAPACITOR_VERSION: ${CAPACITOR_VERSION:-6.0.0}
+        # NPM_REGISTRY can be set via an .env file or directly here if not sensitive
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    ports:
+      - "8100:8100" # Ionic serve/live-reload
+      - "3000:3000" # Capacitor live-reload / other dev servers
+      - "5037:5037" # ADB server port (container internal)
+      # For emulator access, map specific emulator ports if running emulator inside container
+      # - "5554:5554" # Emulator console
+      # - "5555:5555" # Emulator ADB
+    volumes:
+      # Mount the entire project directory for live code changes
+      - .:/usr/src/app
+      # Named volume for node_modules to persist them and avoid issues with host OS differences
+      - node_modules_android:/usr/src/app/node_modules
+      # Named volume for Gradle cache to speed up builds
+      - android_gradle_cache:/root/.gradle
+      # Named volume for Android SDK components to persist them (optional, can be large)
+      # - android_sdk_cache:/opt/android-sdk
+    environment:
+      # Ensure Gradle uses the mounted cache volume
+      - GRADLE_USER_HOME=/root/.gradle
+      # Add any other environment variables your app might need
+      # Example: API_URL: http://your-api.com
+      # For connecting to an ADB server running on the host from within the container:
+      # - ADB_SERVER_SOCKET=tcp:host.docker.internal:5037 # If host ADB server is exposed
+    tty: true # Keeps the container running, useful for `docker exec`
+    stdin_open: true # For interactive sessions like `docker exec -it ... bash`
+    # To run an Android emulator inside the container, `privileged: true` might be needed.
+    # This has security implications; use with caution.
+    # privileged: true
+    # Example command to start Ionic serve (override CMD in Dockerfile.android)
+    # command: ionic serve --external --host=0.0.0.0
+
+  # Fastlane service for Android (runs tasks within the Android Docker environment)
+  fastlane-android:
+    container_name: ionic_android_fastlane
+    build:
+      context: .
+      dockerfile: Dockerfile.android # Reuses the same Android build environment
+      args: # Pass same ARGs as ionic-android
+        JAVA_VERSION: ${JAVA_VERSION:-17}
+        NODEJS_VERSION: ${NODEJS_VERSION:-20}
+        ANDROID_SDK_VERSION: ${ANDROID_SDK_VERSION:-11076708}
+        ANDROID_BUILD_TOOLS_VERSION: ${ANDROID_BUILD_TOOLS_VERSION:-34.0.0}
+        ANDROID_PLATFORMS_VERSION: ${ANDROID_PLATFORMS_VERSION:-34}
+        GRADLE_VERSION: ${GRADLE_VERSION:-8.2.1}
+        IONIC_VERSION: ${IONIC_VERSION:-7.2.0}
+        CAPACITOR_VERSION: ${CAPACITOR_VERSION:-6.0.0}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    volumes:
+      - .:/usr/src/app
+      - node_modules_android:/usr/src/app/node_modules # Share node_modules volume
+      - android_gradle_cache:/root/.gradle # Share Gradle cache
+      # - android_sdk_cache:/opt/android-sdk # Share SDK cache if used
+    profiles: ["prod", "development"]
+    environment:
+      - GRADLE_USER_HOME=/root/.gradle
+      # Add Fastlane specific environment variables (e.g., for signing, store credentials securely)
+      # Example: Ensure these are in a .env file and not committed to Git
+      # FASTLANE_USER: ${FASTLANE_ANDROID_USER}
+      # FASTLANE_PASSWORD: ${FASTLANE_ANDROID_PASSWORD}
+      # MATCH_PASSWORD: ${MATCH_ANDROID_PASSWORD}
+    working_dir: /usr/src/app/android # Fastlane typically runs from the android project folder
+    tty: true
+    stdin_open: true
+    # Example command to run a Fastlane lane:
+    # command: bundle exec fastlane your_android_lane
+
+  # iOS web asset build service (uses Dockerfile.ios)
+  # This service prepares web assets and syncs with Capacitor for the iOS platform.
+  # Native iOS build steps (pod install, Xcode build) are performed on the macOS host.
+  ionic-ios:
+    container_name: ionic_ios_web_build
+    build:
+      context: .
+      dockerfile: Dockerfile.ios
+      args:
+        NODEJS_VERSION: ${NODEJS_VERSION:-20}
+        IONIC_VERSION: ${IONIC_VERSION:-7.2.0}
+        CAPACITOR_VERSION: ${CAPACITOR_VERSION:-6.0.0}
+    volumes:
+      - .:/usr/src/app
+      # Named volume for node_modules to persist them for the iOS web build part
+      - node_modules_ios:/usr/src/app/node_modules
+    working_dir: /usr/src/app
+    # This command builds web assets and syncs. The rest is done on the macOS host.
+    # It's intended to be run via `docker-compose run --rm ionic-ios`
+    command: >
+      sh -c "npm install --loglevel error --no-audit --no-fund && \
+             ionic build && \
+             npx cap sync ios && \
+             echo 'Web build and Capacitor sync for iOS complete. Run pod install and open Xcode on your macOS host within the ./ios/App directory.'"
+
+  # Optional: ADB server proxy/forwarder (Experimental)
+  # This service attempts to make the ionic-android container's ADB server accessible
+  # on a different port on the host. This can be complex due to mDNS device discovery.
+  # An alternative is to run ADB server on the host and connect the container to it.
+  # adb-server:
+  #   container_name: adb_server_shared
+  #   image: alpine/socat # Small image with socat for port forwarding
+  #   ports:
+  #     - "127.0.0.1:5038:5037" # Expose container's ADB (ionic-android:5037) on host's localhost:5038
+  #   command: socat TCP-LISTEN:5037,fork TCP:ionic-android:5037
+  #   depends_on:
+  #     - ionic-android
+  #   restart: unless-stopped
+
+# Named volumes for data persistence across container runs
+volumes:
+  node_modules_android: # Persists node_modules for the Android service
+  node_modules_ios:   # Persists node_modules for the iOS web build service
+  android_gradle_cache: # Persists Gradle cache
+  # android_sdk_cache:  # Persists Android SDK (optional, can be large)
+

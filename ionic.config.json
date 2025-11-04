@@ -1,0 +1,7 @@
+{
+  "name": "ionic-reference-docker",
+  "integrations": {
+    "capacitor": {}
+  },
+  "type": "angular-standalone"
+}

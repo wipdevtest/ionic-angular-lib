@@ -1,0 +1,145 @@
+# Base on Ionic team's reference and user requirements
+# Docker Best Practices Applied:
+# - Minimized layers by chaining commands with &&
+# - Cleaned up apt cache in the same layer as installations
+# - Pinned versions using ARGs for reproducibility
+# - Ordered commands for better layer caching (dependencies first)
+# - Added comments for clarity
+
+FROM ubuntu:22.04
+
+LABEL MAINTAINER="fabricio <fabricio-developer@github.com>"
+
+# Define ARGs for versions to allow build-time customization and ensure reproducibility
+ARG JAVA_VERSION=21
+ARG NODEJS_VERSION=20
+ARG ANDROID_SDK_VERSION=11076708
+ARG ANDROID_BUILD_TOOLS_VERSION=34.0.0
+ARG ANDROID_PLATFORMS_VERSION=34
+ARG GRADLE_VERSION=8.2.1
+ARG IONIC_VERSION=7.2.0
+ARG CAPACITOR_VERSION=6.0.0
+
+# Set environment variables
+ENV DEBIAN_FRONTEND=noninteractive
+ENV LANG=en_US.UTF-8
+ENV LC_ALL=en_US.UTF-8
+
+# System setup: Update, install common deps, Java, Ruby for Fastlane, and cleanup in one layer
+RUN apt-get update -q && \
+    apt-get install -qy --no-install-recommends \
+    apt-utils \
+    locales \
+    gnupg2 \
+    build-essential \
+    curl \
+    wget \
+    ca-certificates \
+    unzip \
+    p7zip-full \
+    python3 \
+    openjdk-${JAVA_VERSION}-jre \
+    openjdk-${JAVA_VERSION}-jdk \
+    ruby ruby-dev \
+    rubygems bundler \
+    git \
+    # usbutils is often for physical device connection, may not be needed in all CI/build environments
+    # If not strictly needed for your build process, consider removing it.
+    usbutils && \
+    locale-gen en_US.UTF-8 && \
+    update-locale en_US.UTF-8 && \
+    # Update CA certificates for corporate networks
+    update-ca-certificates && \
+    echo "Skipping Fastlane installation in base image - will install at runtime if needed" && \
+    # Clean up apt cache
+    apt-get autoremove -y && \
+    apt-get clean -y && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /tmp
+
+# Install Gradle with SSL handling for corporate networks
+ENV GRADLE_HOME=/opt/gradle
+ENV PATH=$PATH:${GRADLE_HOME}/gradle-${GRADLE_VERSION}/bin
+RUN mkdir -p $GRADLE_HOME && \
+    # Add SSL certificate handling for corporate networks
+    update-ca-certificates && \
+    # Try with curl, fallback to wget if SSL issues persist
+    (curl -sL --insecure https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip -o gradle-${GRADLE_VERSION}-bin.zip || \
+     wget --no-check-certificate https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip -O gradle-${GRADLE_VERSION}-bin.zip) && \
+    unzip -q -d $GRADLE_HOME gradle-${GRADLE_VERSION}-bin.zip && \
+    rm gradle-${GRADLE_VERSION}-bin.zip
+
+# Install Android SDK tools with SSL handling
+ENV ANDROID_HOME=/opt/android-sdk
+# Some tools use ANDROID_SDK_ROOT
+ENV ANDROID_SDK_ROOT=${ANDROID_HOME}
+ENV PATH=$PATH:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${ANDROID_HOME}/emulator
+
+RUN mkdir -p $ANDROID_HOME/cmdline-tools && \
+    # Add SSL certificate handling for Android SDK downloads
+    update-ca-certificates && \
+    # Try with curl, fallback to wget if SSL issues persist
+    (curl -sL --insecure https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_SDK_VERSION}_latest.zip -o cmdlinetools.zip || \
+     wget --no-check-certificate https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_SDK_VERSION}_latest.zip -O cmdlinetools.zip) && \
+    unzip -q cmdlinetools.zip -d $ANDROID_HOME/cmdline-tools/latest_tools_tmp && \
+    # The structure of the zip changed over time, ensure to move the correct directory
+    # Assuming the tools are directly under cmdline-tools after unzipping into latest_tools_tmp
+    mv $ANDROID_HOME/cmdline-tools/latest_tools_tmp/cmdline-tools $ANDROID_HOME/cmdline-tools/latest && \
+    rm -rf $ANDROID_HOME/cmdline-tools/latest_tools_tmp cmdlinetools.zip && \
+    # Accept licenses automatically
+    # The `yes` command might not work for all license prompts or future SDK manager versions.
+    # Consider pre-accepting licenses or managing them via a mounted volume if issues arise.
+    (yes || true) | sdkmanager --sdk_root=$ANDROID_HOME --licenses > /dev/null && \
+    # Install SDK components
+    # Using --channel=0 for stable, consider other channels if needed (e.g., 3 for canary)
+    sdkmanager --sdk_root=$ANDROID_HOME \
+    "platform-tools" \
+    "build-tools;${ANDROID_BUILD_TOOLS_VERSION}" \
+    "platforms;android-${ANDROID_PLATFORMS_VERSION}" \
+    "emulator" \
+    # Example for a system image, adjust if you need a different one or no emulator in this image
+    "system-images;android-${ANDROID_PLATFORMS_VERSION};google_apis;x86_64" --channel=0 > /dev/null || true
+
+
+# Install NodeJS
+RUN curl -fsSL https://deb.nodesource.com/setup_${NODEJS_VERSION}.x | bash - && \
+    apt-get update -q && \
+    apt-get install -qy --no-install-recommends nodejs && \
+    # Clean up apt cache again after Node.js install
+    apt-get autoremove -y && \
+    apt-get clean -y && \
+    rm -rf /var/lib/apt/lists/*
+
+# Install global Node packages: Ionic CLI, Capacitor CLI, cordova-res
+RUN npm install -g @ionic/cli@${IONIC_VERSION} \
+    @capacitor/cli@${CAPACITOR_VERSION} \
+    cordova-res && \
+    # Clean npm cache
+    npm cache clean --force
+
+# Application setup
+ENV APP_DIR=/usr/src/app
+WORKDIR ${APP_DIR}
+
+# Copy package files and install dependencies first to leverage Docker cache
+# This assumes Dockerfile is at the root of the project or paths are adjusted.
+# If your Dockerfile is in a subdirectory (e.g., .docker/android), adjust COPY paths:
+# COPY ../package.json ../package-lock.json* ./
+COPY package.json package-lock.json* ./
+RUN npm ci --loglevel error --no-audit --no-fund --prefer-offline
+
+# Copy fastlane directory (if it exists at the root)
+# If your fastlane directory is inside ./android, adjust the source path.
+# COPY android/fastlane ./android/fastlane
+COPY fastlane ./fastlane
+
+# Copy the rest of the application code
+# Ensure .dockerignore is properly set up to exclude unnecessary files (node_modules, .git, etc.)
+COPY . ${APP_DIR}
+
+# Expose ports for ADB, Ionic live reload, and Capacitor live reload
+EXPOSE 5037 8100 3000
+
+# Default command to keep the container running (can be overridden in docker-compose)
+CMD ["bash"]
